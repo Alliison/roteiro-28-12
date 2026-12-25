@@ -14,7 +14,91 @@ a{color:#38bdf8;font-weight:600;text-decoration:none}
 </style></head><body><div class="wrap">
 <h1>Segunda 28/12/2026<br>Atibaia → Itamambuca → Campos do Jordão → Atibaia</h1>
 <p class="sub">~582 km · praia de dia, fondue à noite, dormir em casa</p>
-<iframe title="Mapa do roteiro" loading="lazy" src="https://www.google.com/maps?saddr=-23.11531,-46.56308&daddr=-23.39693,-45.00352+to:-23.39879,-45.02149+to:-22.72401,-45.56803+to:-23.11531,-46.56308&output=embed"></iframe>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<div id="mapa" style="width:100%;height:420px;border-radius:14px;margin:14px 0;z-index:0"></div>
+<div id="legenda" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0"></div>
+<div id="controller" style="display:none;background:#1e293b;border:1px solid #334155;border-radius:14px;padding:14px;margin:10px 0"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const paradas=[
+{nome:"Localiza Atibaia",hora:"08:00",lat:-23.11531,lon:-46.56308,custo:"Retirada do carro (pontos; pior caso R$ 170)"},
+{nome:"Posto em Taubaté (etanol R$ 4,09/L)",hora:"~09:45",lat:-23.02640,lon:-45.55530,custo:"Completar o tanque ~R$ 55"},
+{nome:"Praia de Itamambuca",hora:"~11:30",lat:-23.39693,lon:-45.00352,custo:"Zona Azul R$ 50 + TPA R$ 13,86"},
+{nome:"Almoço — Concha do Mar",hora:"12:30",lat:-23.39879,lon:-45.02149,custo:"Almoço casal R$ 80–120"},
+{nome:"Capivari — Campos do Jordão",hora:"~19:00",lat:-22.72401,lon:-45.56803,custo:"Fondue casal R$ 240–300 + estacionamento R$ 30–50"},
+{nome:"Atibaia (chegada)",hora:"~02:25",lat:-23.11531,lon:-46.56308,custo:"Devolução 29/12 08:00 de tanque cheio"}
+];
+const trechos=[
+{km:140,tempo:"~1h45",custo:"Pedágios inclusos no total R$ 40–60",postos:"Postos na Fernão Dias e Carvalho Pinto; o planejado é Taubaté, etanol R$ 4,09/L"},
+{km:99,tempo:"~1h25",custo:"Sem custo extra no trecho",postos:"Postos na Tamoios; evitar abastecer em Ubatuba (preço de praia)"},
+{km:2,tempo:"~5 min",custo:"—",postos:"Não precisa"},
+{km:166,tempo:"~2h53",custo:"Pedágios Tamoios/Carvalho Pinto inclusos no total",postos:"Passa por Taubaté de novo (~17:45): posto barato se precisar; evitar Campos"},
+{km:177,tempo:"~2h25",custo:"Completar tanque antes da devolução",postos:"Postos na Carvalho Pinto/Fernão Dias; completar em Atibaia pra devolver cheio"}
+];
+const mapa=L.map("mapa").setView([-23.15,-45.85],8);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(mapa);
+let linha=null,selecionada=null;
+const icones=paradas.map((p,i)=>L.divIcon({className:"",html:'<div style="background:#38bdf8;color:#082f49;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)">'+(i+1)+'</div>',iconSize:[28,28],iconAnchor:[14,14]}));
+paradas.forEach((p,i)=>{L.marker([p.lat,p.lon],{icon:icones[i]}).addTo(mapa).bindTooltip((i+1)+". "+p.nome).on("click",()=>abrirController(i));});
+const legenda=document.getElementById("legenda");
+paradas.forEach((p,i)=>{
+ const b=document.createElement("button");
+ b.textContent=(i+1)+". "+p.nome+" · "+p.hora;
+ b.style.cssText="background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:999px;padding:8px 12px;cursor:pointer;font-size:.9rem";
+ b.onclick=()=>abrirController(i);
+ legenda.appendChild(b);
+});
+function abrirController(i){
+ selecionada=i;
+ mapa.flyTo([paradas[i].lat,paradas[i].lon],Math.max(mapa.getZoom(),10));
+ const c=document.getElementById("controller");c.style.display="block";
+ let html="<strong>"+(i+1)+". "+paradas[i].nome+"</strong> <span style='color:#94a3b8'>"+paradas[i].hora+" · "+paradas[i].custo+"</span><div style='display:flex;gap:8px;flex-wrap:wrap;margin-top:10px'>";
+ if(i>0)html+="<button onclick='mostrarRota("+(i-1)+","+i+")' style='background:#38bdf8;color:#082f49;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer'>← Rota até aqui (de "+paradas[i-1].nome+")</button>";
+ if(i<paradas.length-1)html+="<button onclick='mostrarRota("+i+","+(i+1)+")' style='background:#38bdf8;color:#082f49;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer'>Rota daqui → "+paradas[i+1].nome+"</button>";
+ if(i===0)html+="<button onclick='mostrarRotaCompleta(0,4)' style='background:#f59e0b;color:#451a03;border:0;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer'>Rota completa até Campos (com todas as paradas)</button>";
+ html+="</div><div id='detalheRota' style='margin-top:10px;color:#cbd5e1;font-size:.95rem;line-height:1.5'></div>";
+ c.innerHTML=html;
+}
+async function desenhar(de,ate){
+ const pontos=paradas.slice(de,ate+1).map(p=>p.lon+","+p.lat).join(";");
+ try{
+  const r=await fetch("https://router.project-osrm.org/route/v1/driving/"+pontos+"?overview=full&geometries=geojson");
+  const j=await r.json();
+  const coords=j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);
+  if(linha)mapa.removeLayer(linha);
+  linha=L.polyline(coords,{color:"#38bdf8",weight:5}).addTo(mapa);
+  mapa.fitBounds(linha.getBounds(),{padding:[30,30]});
+  return {km:(j.routes[0].distance/1000).toFixed(0),min:Math.round(j.routes[0].duration/60)};
+ }catch(e){
+  if(linha)mapa.removeLayer(linha);
+  linha=L.polyline(paradas.slice(de,ate+1).map(p=>[p.lat,p.lon]),{color:"#38bdf8",weight:5,dashArray:"6 6"}).addTo(mapa);
+  mapa.fitBounds(linha.getBounds(),{padding:[30,30]});
+  return null;
+ }
+}
+async function mostrarRota(de,ate){
+ const t=trechos[de];
+ const real=await desenhar(de,ate);
+ const litros=(t.km/10.5).toFixed(1),valor=(t.km/10.5*4.09).toFixed(0);
+ document.getElementById("detalheRota").innerHTML=
+  "<strong>"+paradas[de].nome+" → "+paradas[ate].nome+"</strong><br>"+
+  "Distância: ~"+t.km+" km · tempo típico "+t.tempo+"<br>"+
+  "Combustível do trecho: ~"+litros+" L de etanol ≈ <strong>R$ "+valor+"</strong> (a R$ 4,09/L)<br>"+
+  "Custos: "+t.custo+"<br>Postos no caminho: "+t.postos+
+  "<br><a href='https://www.google.com/maps/dir/?api=1&origin="+paradas[de].lat+","+paradas[de].lon+"&destination="+paradas[ate].lat+","+paradas[ate].lon+"&travelmode=driving' target='_blank'>Abrir esse trecho no Google Maps</a>";
+}
+async function mostrarRotaCompleta(de,ate){
+ await desenhar(de,ate);
+ let km=0;for(let i=de;i<ate;i++)km+=trechos[i].km;
+ const litros=(km/10.5).toFixed(0),valor=(km/10.5*4.09).toFixed(0);
+ const nomes=paradas.slice(de,ate+1).map((p,i)=>(de+i+1)+". "+p.nome).join(" → ");
+ document.getElementById("detalheRota").innerHTML=
+  "<strong>Rota completa com todas as paradas</strong><br>"+nomes+"<br>"+
+  "Distância total: ~"+km+" km · combustível ~"+litros+" L de etanol ≈ <strong>R$ "+valor+"</strong><br>"+
+  "Postos: parada planejada em Taubaté na ida (R$ 4,09/L); na subida pra Campos passa por Taubaté de novo se precisar.<br>"+
+  "Custos das paradas: Itamambuca R$ 63,86 · almoço R$ 80–120 · fondue R$ 240–300 · estacionamento Capivari R$ 30–50 · pedágios do dia R$ 40–60.";
+}
+</script>
 
 <div class="stop"><div class="time">08:00</div><div><div class="name"><span class="pin">1</span>Localiza Atibaia — retirar SUV</div>
 <div class="desc">Saída ~08:15 · 239 km até Itamambuca (~3h08 típico; planejar 3h30–4h na semana Natal–Ano Novo) · abastecer etanol em Taubaté (R$ 4,09/L, contra R$ 4,76 em Atibaia): até lá são ~140 km, ~13 L consumidos a ~10,5 km/L; completar o tanque lá sai ~R$ 55 e fecha o resto do dia numa parada só</div>
